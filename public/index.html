@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>NodeConsole</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg:       #0d0d0d;
+    --bg2:      #141414;
+    --bg3:      #1a1a1a;
+    --border:   #2a2a2a;
+    --text:     #e2e8f0;
+    --muted:    #6b7280;
+    --btc:      #f7931a;
+    --ckb:      #00d4aa;
+    --green:    #10b981;
+    --red:      #ef4444;
+    --yellow:   #f59e0b;
+    --font:     'Courier New', 'Lucida Console', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── Top bar ── */
+  #topbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--bg2); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #topbar .logo { font-size: 15px; font-weight: 700; color: var(--green); letter-spacing: .05em; flex: 1; }
+  .node-pill { display: flex; align-items: center; gap: 5px; background: var(--bg3); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 11px; cursor: pointer; transition: border-color .15s; }
+  .node-pill:hover { border-color: var(--green); }
+  .node-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .node-pill .dot.ok { background: var(--green); }
+  .node-pill .dot.err { background: var(--red); }
+  #settingsBtn { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; padding: 3px 8px; cursor: pointer; font-family: var(--font); font-size: 11px; }
+  #settingsBtn:hover { border-color: var(--text); color: var(--text); }
+
+  /* ── Console output ── */
+  #console { flex: 1; overflow-y: auto; padding: 10px 12px; scroll-behavior: smooth; }
+  #console::-webkit-scrollbar { width: 4px; }
+  #console::-webkit-scrollbar-track { background: transparent; }
+  #console::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .line { margin-bottom: 2px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+  .line.prompt { color: var(--green); }
+  .line.result { color: var(--text); }
+  .line.error { color: var(--red); }
+  .line.info { color: var(--muted); }
+  .line.btc { color: var(--btc); }
+  .line.ckb { color: var(--ckb); }
+  .line.ts { color: #374151; font-size: 10px; margin-bottom: 4px; }
+  .key { color: #7dd3fc; }
+  .val-str { color: #86efac; }
+  .val-num { color: #fbbf24; }
+  .val-bool { color: #c084fc; }
+  .val-null { color: var(--muted); }
+
+  /* ── Bottom panel ── */
+  #bottom { flex-shrink: 0; background: var(--bg2); border-top: 1px solid var(--border); }
+
+  /* ── Command selector ── */
+  #cmdBar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  #cmdBar::-webkit-scrollbar { display: none; }
+  .chain-tab { padding: 4px 12px; border-radius: 20px; border: 1px solid var(--border); background: none; color: var(--muted); font-family: var(--font); font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: all .15s; }
+  .chain-tab.active-btc { border-color: var(--btc); color: var(--btc); background: rgba(247,147,26,.08); }
+  .chain-tab.active-ckb { border-color: var(--ckb); color: var(--ckb); background: rgba(0,212,170,.08); }
+  #groupSelect { flex: 1; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 4px 8px; border-radius: 6px; font-family: var(--font); font-size: 11px; min-width: 0; }
+  #methodSelect { flex: 2; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 4px 8px; border-radius: 6px; font-family: var(--font); font-size: 11px; min-width: 0; }
+
+  /* ── Params + execute ── */
+  #paramBar { padding: 6px 10px; display: flex; flex-direction: column; gap: 5px; }
+  #paramFields { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow-y: auto; }
+  .param-row { display: flex; align-items: center; gap: 6px; }
+  .param-label { color: var(--muted); font-size: 10px; min-width: 80px; text-align: right; }
+  .param-input { flex: 1; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 4px 8px; border-radius: 5px; font-family: var(--font); font-size: 12px; }
+  .param-input:focus { outline: none; border-color: var(--green); }
+  .param-input.required { border-color: rgba(239,68,68,.4); }
+  .param-input.required:focus { border-color: var(--red); }
+  #execRow { display: flex; gap: 6px; }
+  #previewCmd { flex: 1; background: var(--bg3); border: 1px solid var(--border); color: var(--muted); padding: 5px 8px; border-radius: 5px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #runBtn { background: var(--green); color: #000; border: none; padding: 5px 18px; border-radius: 5px; font-family: var(--font); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: opacity .15s; }
+  #runBtn:hover { opacity: .85; }
+  #runBtn:disabled { opacity: .4; cursor: not-allowed; }
+  #clearBtn { background: none; border: 1px solid var(--border); color: var(--muted); padding: 5px 10px; border-radius: 5px; font-family: var(--font); font-size: 11px; cursor: pointer; }
+  #clearBtn:hover { border-color: var(--red); color: var(--red); }
+
+  /* ── Settings modal ── */
+  #settingsModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+  #settingsModal.open { display: flex; }
+  .modal-box { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; width: 100%; max-width: 420px; padding: 20px; }
+  .modal-title { font-size: 14px; font-weight: 700; color: var(--green); margin-bottom: 14px; }
+  .node-section { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .node-section:last-of-type { border-bottom: none; }
+  .node-section h3 { font-size: 11px; font-weight: 700; margin-bottom: 8px; }
+  .node-section h3.btc { color: var(--btc); }
+  .node-section h3.ckb { color: var(--ckb); }
+  .field-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+  .field-row label { font-size: 10px; color: var(--muted); }
+  .field-row input { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 6px; font-family: var(--font); font-size: 12px; }
+  .field-row input:focus { outline: none; border-color: var(--green); }
+  .field-row input::placeholder { color: var(--muted); }
+  .modal-actions { display: flex; gap: 8px; margin-top: 14px; }
+  .btn-save { flex: 1; background: var(--green); color: #000; border: none; padding: 8px; border-radius: 7px; font-family: var(--font); font-weight: 700; font-size: 13px; cursor: pointer; }
+  .btn-cancel { background: none; border: 1px solid var(--border); color: var(--muted); padding: 8px 16px; border-radius: 7px; font-family: var(--font); font-size: 13px; cursor: pointer; }
+  .btn-test { background: none; border: 1px solid var(--border); color: var(--muted); padding: 4px 10px; border-radius: 5px; font-size: 11px; font-family: var(--font); cursor: pointer; margin-top: 4px; }
+  .btn-test:hover { border-color: var(--green); color: var(--green); }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div id="topbar">
+  <div class="logo">⬡ NodeConsole</div>
+  <div class="node-pill" id="btcPill" onclick="openSettings('bitcoin')">
+    <div class="dot" id="btcDot"></div>
+    <span id="btcLabel">BTC</span>
+  </div>
+  <div class="node-pill" id="ckbPill" onclick="openSettings('ckb')">
+    <div class="dot" id="ckbDot"></div>
+    <span id="ckbLabel">CKB</span>
+  </div>
+  <button id="settingsBtn" onclick="openSettings()">⚙ nodes</button>
+</div>
+
+<!-- Console -->
+<div id="console">
+  <div class="line info">NodeConsole v0.1.0 — Bitcoin &amp; CKB RPC terminal</div>
+  <div class="line info">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</div>
+  <div class="line info">Configure your nodes with ⚙ nodes, then select a chain and method.</div>
+  <div class="line info"> </div>
+</div>
+
+<!-- Bottom controls -->
+<div id="bottom">
+  <div id="cmdBar">
+    <button class="chain-tab active-btc" id="tab-bitcoin" onclick="selectChain('bitcoin')">₿ Bitcoin</button>
+    <button class="chain-tab" id="tab-ckb" onclick="selectChain('ckb')">⬡ CKB</button>
+    <select id="groupSelect" onchange="onGroupChange()"></select>
+    <select id="methodSelect" onchange="onMethodChange()"></select>
+  </div>
+  <div id="paramBar">
+    <div id="paramFields"></div>
+    <div id="execRow">
+      <div id="previewCmd">select a method…</div>
+      <button id="clearBtn" onclick="clearConsole()">clr</button>
+      <button id="runBtn" onclick="execute()" disabled>▶ RUN</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings modal -->
+<div id="settingsModal">
+  <div class="modal-box">
+    <div class="modal-title">⚙ Node Configuration</div>
+
+    <div class="node-section">
+      <h3 class="btc">₿ Bitcoin Node</h3>
+      <div class="field-row">
+        <label>RPC URL</label>
+        <input id="btc-url" type="text" placeholder="http://192.168.1.x:8332" />
+      </div>
+      <div class="field-row">
+        <label>RPC Username</label>
+        <input id="btc-user" type="text" placeholder="bitcoinrpc" />
+      </div>
+      <div class="field-row">
+        <label>RPC Password</label>
+        <input id="btc-pass" type="password" placeholder="••••••••" />
+      </div>
+      <button class="btn-test" onclick="testNode('bitcoin')">test connection</button>
+    </div>
+
+    <div class="node-section">
+      <h3 class="ckb">⬡ CKB Node</h3>
+      <div class="field-row">
+        <label>RPC URL</label>
+        <input id="ckb-url" type="text" placeholder="http://192.168.1.x:8114" />
+      </div>
+      <button class="btn-test" onclick="testNode('ckb')">test connection</button>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeSettings()">cancel</button>
+      <button class="btn-save" onclick="saveSettings()">💾 Save</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { RPC_DEFS } from './js/rpc-defs.js';
+
+// ── Telegram Web App ──────────────────────────────────────────────────────────
+const tg = window.Telegram?.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const initData = tg?.initData || '';
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let config = JSON.parse(localStorage.getItem('nc_config') || '{}');
+let currentChain = 'bitcoin';
+let currentMethod = null;
+
+// ── Console ───────────────────────────────────────────────────────────────────
+const cons = document.getElementById('console');
+
+function log(text, cls = 'result') {
+  const d = document.createElement('div');
+  d.className = 'line ' + cls;
+  d.textContent = text;
+  cons.appendChild(d);
+  cons.scrollTop = cons.scrollHeight;
+}
+
+function logTimestamp() {
+  const d = document.createElement('div');
+  d.className = 'line ts';
+  d.textContent = new Date().toLocaleTimeString();
+  cons.appendChild(d);
+}
+
+function logJson(obj, indent = 0) {
+  const prefix = '  '.repeat(indent);
+  if (obj === null) { log(prefix + 'null', 'line'); return; }
+  if (typeof obj !== 'object') { log(prefix + JSON.stringify(obj), 'result'); return; }
+  if (Array.isArray(obj)) {
+    if (obj.length === 0) { log(prefix + '[]', 'result'); return; }
+    obj.forEach((v, i) => {
+      const frag = document.createElement('div');
+      frag.className = 'line result';
+      if (typeof v === 'object' && v !== null) {
+        frag.textContent = prefix + '[' + i + ']:';
+        cons.appendChild(frag);
+        logJson(v, indent + 1);
+      } else {
+        frag.innerHTML = prefix + `<span class="val-num">[${i}]</span> ` + formatVal(v);
+        cons.appendChild(frag);
+      }
+    });
+    return;
+  }
+  Object.entries(obj).forEach(([k, v]) => {
+    const frag = document.createElement('div');
+    frag.className = 'line result';
+    if (typeof v === 'object' && v !== null) {
+      frag.innerHTML = prefix + `<span class="key">${k}</span>:`;
+      cons.appendChild(frag);
+      logJson(v, indent + 1);
+    } else {
+      frag.innerHTML = prefix + `<span class="key">${k}</span>: ${formatVal(v)}`;
+      cons.appendChild(frag);
+    }
+  });
+}
+
+function formatVal(v) {
+  if (v === null) return `<span class="val-null">null</span>`;
+  if (typeof v === 'boolean') return `<span class="val-bool">${v}</span>`;
+  if (typeof v === 'number') return `<span class="val-num">${v}</span>`;
+  return `<span class="val-str">"${v}"</span>`;
+}
+
+function clearConsole() {
+  cons.innerHTML = '';
+  log('Console cleared.', 'info');
+}
+
+// ── Chain / method selection ──────────────────────────────────────────────────
+function selectChain(chain) {
+  currentChain = chain;
+  document.getElementById('tab-bitcoin').className = 'chain-tab' + (chain === 'bitcoin' ? ' active-btc' : '');
+  document.getElementById('tab-ckb').className     = 'chain-tab' + (chain === 'ckb'     ? ' active-ckb' : '');
+  populateGroups();
+}
+
+function populateGroups() {
+  const groups = RPC_DEFS[currentChain].groups;
+  const sel = document.getElementById('groupSelect');
+  sel.innerHTML = Object.keys(groups).map(g => `<option value="${g}">${g}</option>`).join('');
+  onGroupChange();
+}
+
+function onGroupChange() {
+  const group = document.getElementById('groupSelect').value;
+  const methods = RPC_DEFS[currentChain].groups[group] || [];
+  const sel = document.getElementById('methodSelect');
+  sel.innerHTML = methods.map(m => `<option value="${m.method}">${m.method}</option>`).join('');
+  onMethodChange();
+}
+
+function onMethodChange() {
+  const group = document.getElementById('groupSelect').value;
+  const methodName = document.getElementById('methodSelect').value;
+  const methods = RPC_DEFS[currentChain].groups[group] || [];
+  currentMethod = methods.find(m => m.method === methodName) || null;
+  renderParams();
+  updatePreview();
+}
+
+// ── Params ────────────────────────────────────────────────────────────────────
+function renderParams() {
+  const container = document.getElementById('paramFields');
+  if (!currentMethod || currentMethod.params.length === 0) {
+    container.innerHTML = '<div class="line info" style="font-size:10px;padding:2px 0">No parameters required</div>';
+    document.getElementById('runBtn').disabled = false;
+    return;
+  }
+  container.innerHTML = currentMethod.params.map((p, i) => `
+    <div class="param-row">
+      <div class="param-label">${p.name}${p.required ? '*' : ''}</div>
+      <input class="param-input${p.required ? ' required' : ''}"
+             id="param-${i}"
+             placeholder="${p.placeholder || ''}"
+             oninput="updatePreview()"
+             type="${p.type === 'number' ? 'text' : 'text'}" />
+    </div>
+  `).join('');
+  updatePreview();
+}
+
+window.updatePreview = function() {
+  const params = buildParams();
+  const method = currentMethod?.method || '…';
+  const preview = `${currentChain === 'bitcoin' ? '₿' : '⬡'} ${method}(${params.map(p => JSON.stringify(p)).join(', ')})`;
+  document.getElementById('previewCmd').textContent = preview;
+  // Enable run only if all required params filled
+  const allRequired = !currentMethod?.params.some((p, i) => {
+    if (!p.required) return false;
+    const el = document.getElementById('param-' + i);
+    return !el?.value?.trim();
+  });
+  document.getElementById('runBtn').disabled = !allRequired;
+};
+
+function buildParams() {
+  if (!currentMethod) return [];
+  return currentMethod.params.map((p, i) => {
+    const el = document.getElementById('param-' + i);
+    const val = el?.value?.trim() || '';
+    if (!val) return undefined;
+    if (p.type === 'number') return parseFloat(val) || val;
+    if (p.type === 'boolean') return val === 'true';
+    if (p.type === 'object') { try { return JSON.parse(val); } catch { return val; } }
+    return val;
+  }).filter(v => v !== undefined);
+}
+
+// ── Execute ───────────────────────────────────────────────────────────────────
+window.execute = async function() {
+  if (!currentMethod) return;
+  const node = config[currentChain];
+  if (!node?.url) {
+    log('⚠ No node configured for ' + currentChain + ' — tap ⚙ nodes', 'error');
+    return;
+  }
+
+  const params = buildParams();
+  const method = currentMethod.method;
+  const color = currentChain === 'bitcoin' ? 'btc' : 'ckb';
+
+  logTimestamp();
+  log(`❯ ${method}(${params.map(p => JSON.stringify(p)).join(', ')})`, 'prompt');
+
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true;
+  btn.textContent = '…';
+
+  try {
+    const resp = await fetch('/rpc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData, node, method, params }),
+    });
+    const data = await resp.json();
+
+    if (!data.ok) {
+      log('✗ ' + (data.error || 'Unknown error'), 'error');
+    } else if (data.error) {
+      log(`✗ RPC Error ${data.error.code}: ${data.error.message}`, 'error');
+    } else {
+      const result = data.result;
+      if (result === null || result === undefined) {
+        log('(null)', 'info');
+      } else if (typeof result === 'object') {
+        logJson(result);
+      } else {
+        log(String(result), color);
+      }
+    }
+  } catch (err) {
+    log('✗ ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '▶ RUN';
+    cons.scrollTop = cons.scrollHeight;
+  }
+};
+
+// ── Settings ──────────────────────────────────────────────────────────────────
+window.openSettings = function(focus) {
+  const c = config;
+  document.getElementById('btc-url').value  = c.bitcoin?.url  || '';
+  document.getElementById('btc-user').value = c.bitcoin?.rpcUser || '';
+  document.getElementById('btc-pass').value = c.bitcoin?.rpcPass || '';
+  document.getElementById('ckb-url').value  = c.ckb?.url || '';
+  document.getElementById('settingsModal').classList.add('open');
+};
+
+window.closeSettings = function() {
+  document.getElementById('settingsModal').classList.remove('open');
+};
+
+window.saveSettings = function() {
+  config = {
+    bitcoin: {
+      type: 'bitcoin',
+      url:     document.getElementById('btc-url').value.trim(),
+      rpcUser: document.getElementById('btc-user').value.trim(),
+      rpcPass: document.getElementById('btc-pass').value.trim(),
+    },
+    ckb: {
+      type: 'ckb',
+      url: document.getElementById('ckb-url').value.trim(),
+    },
+  };
+  localStorage.setItem('nc_config', JSON.stringify(config));
+  closeSettings();
+  updatePills();
+  log('✓ Node config saved.', 'info');
+  pingNodes();
+};
+
+window.testNode = async function(chain) {
+  const url = document.getElementById(chain + '-url').value.trim();
+  if (!url) { alert('Enter a URL first'); return; }
+  const user = document.getElementById('btc-user')?.value.trim();
+  const pass = document.getElementById('btc-pass')?.value.trim();
+  const node = { type: chain, url, rpcUser: user, rpcPass: pass };
+  const method = chain === 'bitcoin' ? 'getblockcount' : 'get_tip_block_number';
+  try {
+    const r = await fetch('/rpc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData, node, method, params: [] }),
+    });
+    const d = await r.json();
+    if (d.ok && !d.error) {
+      alert(`✅ Connected! Result: ${JSON.stringify(d.result)}`);
+    } else {
+      alert('⚠ Error: ' + (d.error?.message || JSON.stringify(d.error)));
+    }
+  } catch (e) {
+    alert('✗ ' + e.message);
+  }
+};
+
+function updatePills() {
+  const btc = config.bitcoin?.url;
+  const ckb = config.ckb?.url;
+  document.getElementById('btcLabel').textContent = btc ? new URL(btc).hostname : 'BTC';
+  document.getElementById('ckbLabel').textContent = ckb ? new URL(ckb).hostname : 'CKB';
+}
+
+async function pingNodes() {
+  for (const chain of ['bitcoin', 'ckb']) {
+    const node = config[chain];
+    const dot = document.getElementById(chain.substring(0,3) + 'Dot');
+    if (!node?.url) { dot.className = 'dot'; continue; }
+    const method = chain === 'bitcoin' ? 'getblockcount' : 'get_tip_block_number';
+    try {
+      const r = await fetch('/rpc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData, node, method, params: [] }),
+      });
+      const d = await r.json();
+      dot.className = 'dot ' + (d.ok && !d.error ? 'ok' : 'err');
+    } catch { dot.className = 'dot err'; }
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+selectChain('bitcoin');
+updatePills();
+if (Object.keys(config).length) pingNodes();
+if (!config.bitcoin?.url && !config.ckb?.url) {
+  setTimeout(() => openSettings(), 800);
+}
+</script>
+</body>
+</html>
